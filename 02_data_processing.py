@@ -1,110 +1,81 @@
-"""
-02_data_processing.py
-=====================
-Process and aggregate e-commerce data for monthly revenue analysis.
-This script loads raw data and creates aggregated datasets.
-
-Usage: python 02_data_processing.py
-"""
+# 02_data_processing.py
 import pandas as pd
-import numpy as np
-from datetime import datetime
+from sqlalchemy import create_engine
+from dotenv import load_dotenv
 import os
 
-def load_raw_data(filename='raw_ecommerce_data.csv'):
-    if not os.path.exists(filename):
-        raise FileNotFoundError(f"{filename} not found! Please run 01_data_generation.py first.")
-    df = pd.read_csv(filename)
-    df['InvoiceDate'] = pd.to_datetime(df['InvoiceDate'])
-    return df
+load_dotenv()
+engine = create_engine(
+    f"postgresql://{os.getenv('DB_USER')}:{os.getenv('DB_PASS')}@"
+    f"{os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}/{os.getenv('DB_NAME')}"
+)
 
-def calculate_monthly_revenue(df):
-    df['YearMonth'] = df['InvoiceDate'].dt.to_period('M')
-    monthly_revenue = df.groupby('YearMonth').agg(
-        Total_Revenue=('Revenue', 'sum'),
-        Avg_Transaction_Value=('Revenue', 'mean'),
-        Num_Transactions=('InvoiceNo', 'count'),
-        Unique_Customers=('CustomerID', 'nunique')
+def process():
+    df = pd.read_sql('SELECT * FROM raw_transactions', engine)
+    df['invoice_date'] = pd.to_datetime(df['invoice_date'])
+
+    # Monthly Revenue
+    df['year_month'] = df['invoice_date'].dt.to_period('M')
+    monthly = df.groupby('year_month').agg(
+        total_revenue=('revenue','sum'),
+        avg_transaction_value=('revenue','mean'),
+        num_transactions=('invoice_no','count'),
+        unique_customers=('customer_id','nunique')
     ).reset_index()
-    monthly_revenue['Date'] = monthly_revenue['YearMonth'].dt.to_timestamp()
-    monthly_revenue['MoM_Growth_Percent'] = monthly_revenue['Total_Revenue'].pct_change() * 100
-    monthly_revenue.to_csv('monthly_revenue.csv', index=False)
-    print("✅ Monthly revenue data saved to monthly_revenue.csv")
-    return monthly_revenue
 
+    # FIX 1: Convert Period → string
+    monthly['year_month'] = monthly['year_month'].astype(str)  # e.g., '2022-01'
 
-def calculate_category_revenue(df):
-    df['YearMonth'] = df['InvoiceDate'].dt.to_period('M')
-    category_revenue = df.groupby(['YearMonth', 'Category']).agg({'Revenue': 'sum', 'InvoiceNo': 'count'}).reset_index()
-    category_revenue.columns = ['YearMonth', 'Category', 'Total_Revenue', 'Num_Orders']
-    category_revenue['Date'] = category_revenue['YearMonth'].dt.to_timestamp()
-    return category_revenue
+    monthly['date'] = monthly['year_month'].apply(lambda x: pd.Timestamp(f"{x}-01"))
+    monthly['mom_growth_percent'] = monthly['total_revenue'].pct_change() * 100
+    monthly.to_sql('monthly_revenue', engine, if_exists='replace', index=False)
 
-def calculate_country_revenue(df):
-    country_revenue = df.groupby('Country').agg(
-        Total_Revenue=('Revenue', 'sum'),
-        Avg_Order_Value=('Revenue', 'mean'),
-        Num_Orders=('InvoiceNo', 'count'),
-        Unique_Customers=('CustomerID', 'nunique')
+    # Category Revenue
+    cat = df.groupby(['year_month','category']).agg(
+        total_revenue=('revenue','sum'), num_orders=('invoice_no','count')
     ).reset_index()
-    country_revenue = country_revenue.sort_values('Total_Revenue', ascending=False).reset_index(drop=True)
-    country_revenue.to_csv('country_revenue.csv', index=False)
-    print("✅ Country revenue data saved to country_revenue.csv")
-    return country_revenue
+    cat['year_month'] = cat['year_month'].astype(str)  # FIX 2
+    cat['date'] = cat['year_month'].apply(lambda x: pd.Timestamp(f"{x}-01"))
+    cat.to_sql('category_revenue', engine, if_exists='replace', index=False)
 
-
-def calculate_quarterly_revenue(df):
-    df['Quarter'] = df['InvoiceDate'].dt.to_period('Q')
-    quarterly_revenue = df.groupby('Quarter').agg({'Revenue': 'sum', 'InvoiceNo': 'count'}).reset_index()
-    quarterly_revenue.columns = ['Quarter', 'Total_Revenue', 'Num_Transactions']
-    quarterly_revenue['Quarter_Label'] = quarterly_revenue['Quarter'].astype(str)
-    return quarterly_revenue
-
-def calculate_top_products(df, top_n=20):
-    top_products = df.groupby(['StockCode', 'ProductName']).agg({'Revenue': 'sum', 'Quantity': 'sum', 'InvoiceNo': 'count'}).reset_index()
-    top_products.columns = ['Product_Code', 'Product_Name', 'Total_Revenue', 'Units_Sold', 'Num_Orders']
-    top_products = top_products.sort_values('Total_Revenue', ascending=False).head(top_n).reset_index(drop=True)
-    return top_products
-
-def calculate_customer_metrics(df):
-    customer_metrics = df.groupby('CustomerID').agg(
-        Total_Spent=('Revenue', 'sum'),
-        Avg_Order_Value=('Revenue', 'mean'),
-        Num_Purchases=('InvoiceNo', 'count'),
-        First_Purchase=('InvoiceDate', 'min'),
-        Last_Purchase=('InvoiceDate', 'max')
+    # Country Revenue
+    country = df.groupby('country').agg(
+        total_revenue=('revenue','sum'),
+        avg_order_value=('revenue','mean'),
+        num_orders=('invoice_no','count'),
+        unique_customers=('customer_id','nunique')
     ).reset_index()
-    customer_metrics['Customer_Lifetime_Days'] = (customer_metrics['Last_Purchase'] - customer_metrics['First_Purchase']).dt.days
-    customer_metrics = customer_metrics.sort_values('Total_Spent', ascending=False).reset_index(drop=True)
-    customer_metrics.to_csv('customer_metrics.csv', index=False)
-    print(f"✅ Customer metrics saved to customer_metrics.csv")
-    return customer_metrics
+    country.to_sql('country_revenue', engine, if_exists='replace', index=False)
 
+    # Quarterly
+    df['quarter'] = df['invoice_date'].dt.to_period('Q')
+    q = df.groupby('quarter').agg(
+        total_revenue=('revenue','sum'),
+        num_transactions=('invoice_no','count')
+    ).reset_index()
+    q['quarter'] = q['quarter'].astype(str)  # FIX 3: '2022Q1'
+    q['quarter_label'] = q['quarter']
+    q.to_sql('quarterly_revenue', engine, if_exists='replace', index=False)
 
-def save_processed_data(dataframes_dict):
-    for name, df in dataframes_dict.items():
-        filename = f"{name}.csv"
-        df.to_csv(filename, index=False)
-        print(f"Saved: {filename} ({len(df)} rows)")
+    # Top Products
+    top = df.groupby(['stock_code','product_name']).agg(
+        total_revenue=('revenue','sum'),
+        units_sold=('quantity','sum'),
+        num_orders=('invoice_no','count')
+    ).reset_index().sort_values('total_revenue',ascending=False).head(20)
+    top.to_sql('top_products', engine, if_exists='replace', index=False)
 
-def main():
-    df = load_raw_data('raw_ecommerce_data.csv')
-    monthly_revenue = calculate_monthly_revenue(df)
-    category_revenue = calculate_category_revenue(df)
-    country_revenue = calculate_country_revenue(df)
-    quarterly_revenue = calculate_quarterly_revenue(df)
-    top_products = calculate_top_products(df, top_n=20)
-    customer_metrics = calculate_customer_metrics(df)
-    processed_data = {
-        'monthly_revenue': monthly_revenue,
-        'category_revenue': category_revenue,
-        'country_revenue': country_revenue,
-        'quarterly_revenue': quarterly_revenue,
-        'top_products': top_products,
-        'customer_metrics': customer_metrics
-    }
-    save_processed_data(processed_data)
-    print("✅ Processing complete! Run 03_streamlit_dashboard.py to visualize.")
+    # Customer Metrics
+    cust = df.groupby('customer_id').agg(
+        total_spent=('revenue','sum'),
+        avg_order_value=('revenue','mean'),
+        num_purchases=('invoice_no','count'),
+        first_purchase=('invoice_date','min'),
+        last_purchase=('invoice_date','max')
+    ).reset_index()
+    cust['customer_lifetime_days'] = (cust['last_purchase'] - cust['first_purchase']).dt.days
+    cust.to_sql('customer_metrics', engine, if_exists='replace', index=False)
 
-if __name__ == "__main__":
-    main()
+    print("All tables saved to PostgreSQL!")
+if __name__ == '__main__':
+    process()
