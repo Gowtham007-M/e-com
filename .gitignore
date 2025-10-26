@@ -1,0 +1,96 @@
+# =========================
+# ENVIRONMENT & SECRETS
+# =========================
+.env
+.env.local
+.env.*.local
+config.env
+*.env
+
+# =========================
+# VIRTUAL ENVIRONMENTS
+# =========================
+myenv/
+venv/
+env/
+ENV/
+.venv/
+venv*/
+
+# =========================
+# PYTHON CACHE
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+pip-delete-this-directory.txt
+pip-log.txt
+pip-selfcheck.json
+
+# =========================
+# JUPYTER / IDE
+# =========================
+.ipynb_checkpoints
+*.ipynb
+
+# VS Code
+.vscode/
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# PyCharm
+.idea/
+*.iml
+*.iws
+
+# =========================
+# OS / TEMP FILES
+# =========================
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+
+# =========================
+# STREAMLIT
+# =========================
+.streamlit/
+.streamlit/secrets.toml
+
+# =========================
+# DATABASE (if any local dumps)
+# =========================
+*.sql
+*.dump
+*.backup
+
+# =========================
+# LOGS & BUILD
+# =========================
+*.log
+node_modules/
+dist/
+build/
+*.egg-info/
+
+# =========================
+# MISC
+# =========================
+.DS_Store
+*.swp
+*.swo
+*~
